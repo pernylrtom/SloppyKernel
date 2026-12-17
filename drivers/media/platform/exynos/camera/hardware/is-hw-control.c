@@ -1890,11 +1890,8 @@ void is_hardware_process_stop(struct is_hardware *hardware, u32 instance,
 		}
 	}
 
-	/* reset shot timer after process stop */
-	if (test_bit(IS_GROUP_OTF_INPUT, &head->state)) {
-		del_timer_sync(&hw_ip->shot_timer);
-		msinfo_hw("del timer\n", instance, hw_ip);
-	}
+	del_timer_sync(&hw_ip->shot_timer);
+	msinfo_hw("del timer\n", instance, hw_ip);
 
 	if (mode == 0)
 		return;
@@ -2528,7 +2525,9 @@ int is_hardware_frame_ndone(struct is_hw_ip *ldr_hw_ip,
 			}
 			hw_ip = &hardware->hw_ip[hw_slot];
 
-			if (done_type == IS_SHOT_TIMEOUT) {
+			if (done_type == IS_SHOT_TIMEOUT &&
+				test_bit(HW_OPEN, &hw_ip->state) &&
+				test_bit(IS_ISCHAIN_POWER_ON, &head->device->state)) {
 				is_hardware_sfr_dump(hardware, hw_id, false);
 				ret = CALL_HW_OPS(hw_ip, notify_timeout, instance);
 				if (ret) {

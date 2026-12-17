@@ -1881,7 +1881,8 @@ static u64 hwc_build_modifier(const struct dpu30_win_config *cfg,
 
 static struct drm_framebuffer *hwc_create_fb_from_cfg(struct drm_device *drm_dev,
 						      const struct dpu30_win_config *cfg,
-						      int override_fd0)
+						      int override_fd0,
+						      enum dma_data_direction dir)
 {
 	const struct dpu30_fmt_desc *fdesc;
 	struct drm_gem_object *objs[4] = { NULL };
@@ -1911,7 +1912,7 @@ static struct drm_framebuffer *hwc_create_fb_from_cfg(struct drm_device *drm_dev
 			fb = ERR_CAST(dmabuf);
 			goto err_put_objs;
 		}
-		objs[i] = exynos_drm_gem_prime_import(drm_dev, dmabuf);
+		objs[i] = exynos_drm_gem_prime_import_dir(drm_dev, dmabuf, dir);
 		dma_buf_put(dmabuf);
 		if (IS_ERR(objs[i])) {
 			fb = ERR_CAST(objs[i]);
@@ -2244,7 +2245,8 @@ static int hwc_setup_writeback(struct exynos_fb_hwc_dev *hdev,
 	if (!wb_conn_base)
 		return -ENODEV;
 
-	wb_fb = hwc_create_fb_from_cfg(decon->drm_dev, wb_cfg, data->fd_odma);
+	wb_fb = hwc_create_fb_from_cfg(decon->drm_dev, wb_cfg, data->fd_odma,
+				       DMA_BIDIRECTIONAL);
 	if (IS_ERR(wb_fb))
 		return PTR_ERR(wb_fb);
 
@@ -2744,7 +2746,7 @@ static int hwc_commit_win_config(struct exynos_fb_hwc_dev *hdev,
 			if (!plane)
 				continue;
 
-			fb = hwc_create_fb_from_cfg(drm_dev, cfg, -1);
+			fb = hwc_create_fb_from_cfg(drm_dev, cfg, -1, DMA_TO_DEVICE);
 			if (IS_ERR(fb)) {
 				ret = PTR_ERR(fb);
 				pr_err_ratelimited("exynos-fb-hwc: win%d fb failed (%d) fmt=%u ch=%u fd=%d\n",
@@ -3214,15 +3216,17 @@ static void hwc_set_rt_prio(struct task_struct *task)
 int exynos_drm_fb_hwc_init(struct drm_device *drm_dev, struct fb_info *fb0)
 {
 	struct exynos_fb_hwc_ctx *ctx;
-	int i;
+	int i, ret;
 
 	if (!fb0)
-		return 0;
+		return -ENODEV;
 
 	mutex_lock(&hwc_global_lock);
 	if (hwc_global_ctx) {
+		ret = hwc_global_ctx->drm_dev == drm_dev && hwc_global_ctx->devs[0] ?
+			0 : -ENODEV;
 		mutex_unlock(&hwc_global_lock);
-		return 0;
+		return ret;
 	}
 
 	ctx = kzalloc(sizeof(*ctx), GFP_KERNEL);
@@ -3299,8 +3303,9 @@ int exynos_drm_fb_hwc_init(struct drm_device *drm_dev, struct fb_info *fb0)
 	}
 
 	hwc_global_ctx = ctx;
+	ret = ctx->devs[0] ? 0 : -ENODEV;
 	mutex_unlock(&hwc_global_lock);
-	return 0;
+	return ret;
 }
 EXPORT_SYMBOL_GPL(exynos_drm_fb_hwc_init);
 
