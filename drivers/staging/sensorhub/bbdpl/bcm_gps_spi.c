@@ -708,25 +708,9 @@ static int bcm_ssi_tx(struct bcm_spi_priv *priv, int length)
 			n_read = frame_data_size;
 		}
 
-		if (m_write < n_read) {
-			/* Call BBD */
-			/* 1/2 bytes for len */
-			bbd_parse_asic_data(data_p, m_write, NULL, priv);
-			n_read -= m_write;
-			bytes_to_write -= m_write;
-			data_p += (m_write + strm->fc_len);
-			bcm_on_packet_received(priv, data_p, m_write);
-		} else {
-			bytes_to_write = n_read;
-			/* No data available next time */
-			n_read = 0;
-		}
-
-		/* Call BBD */
-		if (bytes_to_write != 0) {
+		bytes_to_write = min(m_write, n_read);
+		if (bytes_to_write)
 			bbd_parse_asic_data(data_p, bytes_to_write, NULL, priv);
-			bcm_on_packet_received(priv, data_p, bytes_to_write);
-		}
 	}
 
 	bytes_written += bytes_to_write;
@@ -1150,20 +1134,17 @@ static int bcm_spi_suspend(struct device *dev)
 
 	atomic_set(&priv->suspending, 1);
 
-	if (pm_suspend_target_state == PM_SUSPEND_MEM) {
-		bcm477x_bye(priv);
-		if (priv->irq_wakeup_enabled) {
-			disable_irq_wake(spi->irq);
-			priv->irq_wakeup_enabled = false;
-		}
-	}
-
 	/* Disable irq */
 	spin_lock_irqsave(&priv->irq_lock, flags);
 	if (atomic_xchg(&priv->irq_enabled, 0))
 		disable_irq_nosync(spi->irq);
 
 	spin_unlock_irqrestore(&priv->irq_lock, flags);
+
+	if (priv->irq_wakeup_enabled) {
+		disable_irq_wake(spi->irq);
+		priv->irq_wakeup_enabled = false;
+	}
 
 	if (priv->serial_wq)
 		flush_workqueue(priv->serial_wq);
